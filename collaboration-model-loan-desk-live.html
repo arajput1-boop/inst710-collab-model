@@ -54,7 +54,7 @@
     background:repeating-linear-gradient(to bottom,rgba(252,251,249,0) 0 14px,rgba(209,212,211,.8) 14px 20px)}
   .ghost{position:absolute;left:0;top:0;width:440px;height:250px;border:3px dashed #8A8A80;border-radius:18px;display:none;
     font:700 19px 'League Spartan',sans-serif;color:#6F6F66;padding:16px 20px;text-transform:uppercase;pointer-events:none}
-  .chip{position:absolute;left:0;top:0;white-space:nowrap;font:600 17px 'League Spartan',sans-serif;text-transform:uppercase;
+  .chip{position:absolute;left:0;top:0;white-space:normal;max-width:205px;line-height:1.15;font:600 17px 'League Spartan',sans-serif;text-transform:uppercase;
     padding:4px 10px;border:2px solid var(--ink);border-radius:8px;color:var(--ink);z-index:6;pointer-events:none}
   .chip.data{background:var(--green);color:#FFFFFF} .chip.suspect{background:var(--sky)} .chip.research{background:var(--yellow)}
   .sticky{position:absolute;left:0;top:0;background:var(--red);color:var(--cream);border:2px solid var(--ink);border-radius:4px;display:none;
@@ -213,7 +213,7 @@ for(const k in ROLES){
   el.addEventListener('pointerdown',e=>startDrag(e,r));
 }
 function mk(cls,html){const c=document.createElement('div');c.className=cls;c.innerHTML=html;stage.appendChild(c);return c;}
-for(const a of ARROWS){a.chip=mk('chip '+a.ev,`${a.tool} · ${a.tag}`);a.sed=0;a.sedAt=null;}
+for(const a of ARROWS){a.chip=mk('chip '+a.ev,`${a.tool} · ${a.tag}`.split(' · ').map(s=>/^P\d/.test(s)||s.length<=12?`<span style="white-space:nowrap">${s}</span>`:s).join(' · '));a.sed=0;a.sedAt=null;}
 const STICKY={
   p1:{el:mk('sticky','1 · Emails buried<small>Papers sink in the inbox. P04-41</small>')},
   p2:{el:mk('sticky','2 · Typed twice<small>Loan re-entered by hand. P03-22</small>')},
@@ -423,6 +423,12 @@ function draw(){
   const txt=red3?`3 · Dates ${days} days old<small>Updates arrive too late. P03-60</small>`:`Dates ${days} days old<small>Getting stale. P03-60</small>`;
   if(p3.innerHTML!==txt){p3.innerHTML=txt;STICKY.p3.w=0;}
   placeLabels();
+  // a thin dotted pointer from each evidence tag to its own line
+  if(showTags)for(const a of ARROWS){if(!a.cur)continue;const w=a.cw,h=a.ch,cx=a.cur.x+w/2,cy=a.cur.y+h/2;let best=null,bd=1e9;
+    for(const g of a.segs){const x0=Math.min(g.p[0],g.q[0]),x1=Math.max(g.p[0],g.q[0]),y0=Math.min(g.p[1],g.q[1]),y1=Math.max(g.p[1],g.q[1]);
+      const px=clamp(cx,x0,x1),py=clamp(cy,y0,y1),d=Math.hypot(px-cx,py-cy);if(d<bd){bd=d;best=[px,py];}}
+    const sx=clamp(best[0],a.cur.x,a.cur.x+w),sy=clamp(best[1],a.cur.y,a.cur.y+h);
+    if(Math.hypot(best[0]-sx,best[1]-sy)>14)PR=`<path d="M${sx} ${sy} L${best[0]} ${best[1]}" stroke="${K.ink}" stroke-width="2.5" stroke-dasharray="1 6" stroke-linecap="round"/><circle cx="${best[0]}" cy="${best[1]}" r="4" fill="${K.ink}"/>`+PR;}
   // leader lines from each sticky to what it belongs to
   for(const id in STICKY){const S=STICKY[id],an=anchors[id];if(!an||!S.pos)continue;
     const cx=an.x+an.w/2,cy=an.y+an.h/2,b=S.pos,sx=clamp(cx,b.x,b.x+b.w),sy=clamp(cy,b.y,b.y+b.h),tx=clamp(sx,an.x,an.x+an.w),ty=clamp(sy,an.y,an.y+an.h);
@@ -434,27 +440,44 @@ function draw(){
 let lastPlace=-1;
 function placeLabels(){
   const due=now-lastPlace>0.15;if(due)lastPlace=now;
-  const taken=Object.values(ROLES).map(r=>{const q=rect(r);return {x:q.x-14,y:q.y-14,w:q.w+28,h:q.h+28};});
+  const taken=Object.values(ROLES).map(r=>{const q=rect(r);return {x:q.x-8,y:q.y-8,w:q.w+16,h:q.h+16};});
   if(drag)taken.push({x:drag.gx,y:drag.gy,w:240,h:56});
   const hit=b=>taken.some(o=>b.x<o.x+o.w&&b.x+b.w>o.x&&b.y<o.y+o.h&&b.y+b.h>o.y);
   const nCards=6,cardHit=b=>taken.slice(0,nCards).some(o=>b.x<o.x+o.w&&b.x+b.w>o.x&&b.y<o.y+o.h&&b.y+b.h>o.y);
+  // distance from a box to an arrow's line (all segments are straight across or straight down)
+  const distToLine=(b,a)=>Math.min(...a.segs.map(g=>{const x0=Math.min(g.p[0],g.q[0]),x1=Math.max(g.p[0],g.q[0]),y0=Math.min(g.p[1],g.q[1]),y1=Math.max(g.p[1],g.q[1]);
+    return Math.hypot(Math.max(x0-(b.x+b.w),0,b.x-x1),Math.max(y0-(b.y+b.h),0,b.y-y1));}));
+  const inside=b=>b.x>=8&&b.y>=8&&b.x+b.w<=SW-8&&b.y+b.h<=SH-8;
   for(const a of ARROWS){
     if(!showTags)continue;
+    const c=a.chip;a.cw??=c.offsetWidth;a.ch??=c.offsetHeight;const cw=a.cw,ch=a.ch;
+    // keep the tag where it is while it is still clear and still beside its own line (stops jumping)
+    const hitKeep=b=>taken.some((o,i)=>{const m=i<nCards?8:0;return b.x<o.x+o.w-m&&b.x+b.w>o.x+m&&b.y<o.y+o.h-m&&b.y+b.h>o.y+m;});
+    if(a.cur){const b={x:a.cur.x,y:a.cur.y,w:cw,h:ch};
+      if(inside(b)&&!(a.loose?cardHit({x:b.x+8,y:b.y+8,w:cw-16,h:ch-16}):hitKeep(b))&&distToLine(b,a)<=Math.max(a.w/2+60,(a.curDist||0)+60)){a.pick={x:b.x-6,y:b.y-6,w:cw+12,h:ch+12};taken.push(a.pick);continue;}}
     if(!due&&a.pick){taken.push(a.pick);continue;}
-    const c=a.chip;a.cw??=c.offsetWidth;a.ch??=c.offsetHeight;const cw=a.cw,ch=a.ch,cands=[];
-    for(const g of [...a.segs].sort((m,n)=>n.l-m.l))for(const t of [0.5,0.25,0.75]){const mx=g.p[0]+(g.q[0]-g.p[0])*t,my=g.p[1]+(g.q[1]-g.p[1])*t;
-      if(g.p[1]===g.q[1])cands.push({x:mx-cw/2,y:my-a.w-ch-10,dx:0,dy:-1},{x:mx-cw/2,y:my+a.w+10,dx:0,dy:1});
-      else cands.push({x:mx+a.w+14,y:my-ch/2,dx:1,dy:0},{x:mx-a.w-14-cw,y:my-ch/2,dx:-1,dy:0});}
-    let pick=null;
-    find:for(const test of [hit,cardHit])for(let k=0;k<=40;k++)for(const q of cands){const b={x:q.x+q.dx*k*12,y:q.y+q.dy*k*12,w:cw,h:ch};
-      if(b.x>=8&&b.y>=8&&b.x+b.w<=SW-8&&b.y+b.h<=SH-8&&!test(b)){pick=b;break find;}}
-    if(!pick){const g=[...a.segs].sort((m,n)=>n.l-m.l)[0],mx=(g.p[0]+g.q[0])/2,my=(g.p[1]+g.q[1])/2;   // widen the search around the line
-      ring:for(const test of [hit,cardHit])for(let r=20;r<=700;r+=20)for(const [ux,uy] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]]){
-        const b={x:mx-cw/2+ux*(r+cw/2),y:my-ch/2+uy*r,w:cw,h:ch};
-        if(b.x>=8&&b.y>=8&&b.x+b.w<=SW-8&&b.y+b.h<=SH-8&&!test(b)){pick=b;break ring;}}}
-    pick??={x:cands[0].x,y:cands[0].y,w:cw,h:ch};
-    a.pick={x:pick.x-6,y:pick.y-6,w:cw+12,h:ch+12};taken.push(a.pick);
-    c.style.transform=`translate(${pick.x}px,${pick.y}px)`;
+    // otherwise: try spots all along the line, on both sides, and take the one closest to the line's middle
+    let best=null;a.loose=false;
+    const near=test=>{let bb=null,bs=1e9;
+      for(const g of a.segs){if(g.l<30)continue;const horiz=g.p[1]===g.q[1];
+        for(const t of [0.5,0.35,0.65,0.2,0.8,0.1,0.9])for(const side of [-1,1])for(let k=0;k<=14;k++){
+          const mx=g.p[0]+(g.q[0]-g.p[0])*t,my=g.p[1]+(g.q[1]-g.p[1])*t;
+          const b=horiz?{x:mx-cw/2,y:side<0?my-a.w/2-10-ch-k*12:my+a.w/2+10+k*12,w:cw,h:ch}
+                       :{x:side<0?mx-a.w/2-12-cw-k*12:mx+a.w/2+12+k*12,y:my-ch/2,w:cw,h:ch};
+          if(!inside(b)||test({x:b.x-4,y:b.y-4,w:cw+8,h:ch+8}))continue;
+          const mid=along(a,a.len/2),score=k*12+Math.hypot(b.x+cw/2-mid.x,b.y+ch/2-mid.y)*0.25;
+          if(score<bs){bs=score;bb=b;}}}
+      return bb;};
+    const ring=test=>{const g=[...a.segs].sort((m,n)=>n.l-m.l)[0],mx=(g.p[0]+g.q[0])/2,my=(g.p[1]+g.q[1])/2;
+      for(let r=20;r<=700;r+=20)for(const [ux,uy] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]]){
+        const b={x:mx-cw/2+ux*(r+cw/2),y:my-ch/2+uy*r,w:cw,h:ch};if(inside(b)&&!test({x:b.x-4,y:b.y-4,w:cw+8,h:ch+8}))return b;}
+      return null;};
+    // 1) beside the line, clear of boxes and tags  2) a bit further out, clear of both (a pointer links it)  3) last resort: clear of boxes only
+    best=near(hit)||ring(hit);
+    if(!best){a.loose=true;best=near(cardHit)||ring(cardHit);}
+    best??={x:clamp(along(a,a.len/2).x-cw/2,8,SW-cw-8),y:clamp(along(a,a.len/2).y-ch-14,8,SH-ch-8),w:cw,h:ch};
+    a.cur={x:best.x,y:best.y};a.curDist=distToLine(best,a);a.pick={x:best.x-6,y:best.y-6,w:cw+12,h:ch+12};taken.push(a.pick);
+    c.style.transform=`translate(${best.x}px,${best.y}px)`;
   }
   for(const id in anchors){const an=anchors[id];if(an)taken.push({x:an.x-4,y:an.y-12,w:an.w+16,h:an.h+16});}
   for(const id in STICKY){const S=STICKY[id],an=anchors[id];
@@ -487,7 +510,7 @@ function startDrag(e,r){
 function reset(){
   for(const k in ROLES){const r=ROLES[k];r.x=r.home.x;r.y=r.home.y;r.s=r.base||1;r.inbox=[];r.busy=null;r.fog=0;r.lastDone=-9;r.lastArrive=0;r.peak=0;r.reliefT=-9;r.mood=r.idle;r.moodT=0;}
   for(const k in lanes){lanes[k].q=[];lanes[k].inflight=0;}
-  for(const a of ARROWS){a.sed=0;a.sedAt=null;}
+  for(const a of ARROWS){a.sed=0;a.sedAt=null;a.cur=null;a.pick=null;}
   files=[];effects=[];dateDots=[];dateWaiting=false;now=0;spawnT=0.3;ROLES.TL.lastDate=0;ROLES.TL.x2T=0;lastPlace=-1;
 }
 $('#reset').onclick=reset;
@@ -505,7 +528,7 @@ function scatter(){
 }
 $('#reset').onclick=reset;   // always back to the same calm layout
 let showTags=true;
-$('#tags').onclick=()=>{showTags=!showTags;$('#tags').textContent=showTags?'Hide evidence tags':'Show evidence tags';$('#tags').classList.toggle('off',!showTags);for(const a of ARROWS){a.chip.style.display=showTags?'block':'none';a.pick=null;}lastPlace=-1;};
+$('#tags').onclick=()=>{showTags=!showTags;$('#tags').textContent=showTags?'Hide evidence tags':'Show evidence tags';$('#tags').classList.toggle('off',!showTags);for(const a of ARROWS){a.chip.style.display=showTags?'block':'none';a.pick=null;a.cur=null;}lastPlace=-1;};
 function fit(){const m=$('main');scale=Math.min((m.clientWidth-20)/(SW+6),(m.clientHeight-20)/(SH+6));stage.style.transform=`scale(${scale})`;$('#wrap').style.width=((SW+6)*scale)+'px';$('#wrap').style.height=((SH+6)*scale)+'px';}
 addEventListener('resize',fit);fit();
 
